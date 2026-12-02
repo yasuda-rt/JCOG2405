@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JCOG2405 適格性チェック</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --sub:#5b6475; --line:#dde1e8;
+    --acc:#1f5fbf; --acc-soft:#e7effb;
+    --ok:#1d7a46; --ok-soft:#e3f4ea; --ng:#b3261e; --ng-soft:#fbe7e5; --warn:#8a5a00; --warn-soft:#fdf1d8;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14171c; --card:#1d2128; --ink:#e8ebf0; --sub:#a0a8b6; --line:#323844;
+      --acc:#6aa1ff; --acc-soft:#22324d; --ok:#5fd393; --ok-soft:#173326; --ng:#ff8a80; --ng-soft:#3a1d1b; --warn:#f3c562; --warn-soft:#3a2e14; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;
+    font-size:16px;line-height:1.5;padding-bottom:140px}
+  header{padding:18px 16px 6px;max-width:640px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px}
+  header p{margin:0;color:var(--sub);font-size:13px}
+  main{max-width:640px;margin:0 auto;padding:8px 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+  .card h2{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .q{margin:10px 0 14px}
+  .q:last-child{margin-bottom:2px}
+  .q label.t{display:block;font-size:14px;color:var(--sub);margin-bottom:6px}
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg button{flex:1 1 auto;min-width:72px;min-height:44px;padding:8px 10px;border:1px solid var(--line);
+    background:var(--card);color:var(--ink);border-radius:9px;font-size:15px;cursor:pointer;font-family:inherit}
+  .seg button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  .sub{border-left:3px solid var(--acc-soft);padding-left:10px;margin-top:6px}
+  .hide{display:none}
+  .tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .tag.none{background:var(--ok-soft);color:var(--ok)}
+  .tag.a{background:var(--warn-soft);color:var(--warn)}
+  .tag.b{background:var(--ng-soft);color:var(--ng)}
+  .tag.pend{background:var(--bg);color:var(--sub);border:1px solid var(--line)}
+  .note{font-size:12px;color:var(--sub);margin-top:4px}
+  #result{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);
+    padding:12px 16px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+  #result .in{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:10px}
+  #verdict{flex:1;font-weight:700;font-size:17px;border-radius:10px;padding:10px 12px}
+  #verdict small{display:block;font-weight:500;font-size:12px;opacity:.85}
+  #verdict.pend{background:var(--bg);color:var(--sub)}
+  #verdict.ok{background:var(--ok-soft);color:var(--ok)}
+  #verdict.ng{background:var(--ng-soft);color:var(--ng)}
+  #reset{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-family:inherit}
+  footer{max-width:640px;margin:0 auto;padding:4px 16px 20px;color:var(--sub);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>JCOG2405 適格性チェック</h1>
+  <p>年齢・PS・eGFR・併存症を選ぶと自動で判定します（配布中のExcel版 250202 と同じ判定ロジック）。入力内容はどこにも送信・保存されません。</p>
+</header>
+<main id="app"></main>
+<footer>
+  本ツールは確認補助です。最終的な適格性の判断は必ずプロトコール本文に従ってください。<br>
+  判定ロジック版：Excel「JCOG2405 PS…250202」準拠
+</footer>
+<div id="result"><div class="in">
+  <div id="verdict" class="pend">未入力の項目があります</div>
+  <button id="reset" type="button">クリア</button>
+</div></div>
+
+<script>
+// ---- 質問定義（Excelの入力規則と同じ選択肢・同じ値） ----
+const BASIC = [
+  {id:'age',  t:'年齢', o:['70-74歳','75歳以上']},
+  {id:'ps',   t:'PS', o:['PS 0','PS 1','PS 2','PS 3以上'], lab:['0','1','2','3以上']},
+  {id:'egfr', t:'eGFR', o:['eGFR 49以下','eGFR 50-59','eGFR 60-79','eGFR 80以上'], lab:['49以下','50-59','60-79','80以上']},
+];
+const COMOR = [
+  {key:'heart', name:'心疾患', gate:{id:'h0',t:'心疾患',o:['なし','あり']}, sub:[
+    {id:'h1',t:'NYHA',o:['I度','II度以上']},
+    {id:'h2',t:'EF',o:['50%以上','50%未満']},
+    {id:'h3',t:'12か月以内の心筋梗塞',o:['ない','ある']},
+    {id:'h4',t:'不安定狭心症',o:['ではない','である']},
+  ]},
+  {key:'dm', name:'糖尿病', gate:{id:'d0',t:'HbA1c',o:['HbA1c 6.4以下','HbA1c 6.5-7.9','HbA1c 8.0以上'],lab:['6.4以下','6.5-7.9','8.0以上']}, sub:[]},
+  {key:'lc', name:'肝硬変', gate:{id:'l0',t:'肝硬変',o:['なし','あり']}, sub:[
+    {id:'l1',t:'Child-Pugh分類',o:['A','B-C']},
+  ]},
+  {key:'cvd', name:'脳血管障害', gate:{id:'c0',t:'脳血管障害',o:['なし','あり']}, sub:[
+    {id:'c1',t:'脳血管障害の既往は12か月よりも昔である',o:['はい','いいえ']},
+    {id:'c2',t:'日常生活や社会生活が保たれている',o:['はい','いいえ']},
+  ]},
+  {key:'lung', name:'慢性肺疾患', gate:{id:'p0',t:'慢性肺疾患',o:['なし','あり']}, sub:[
+    {id:'p1',t:'FEV1/FVC',o:['70%以上','69%以下'],lab:['70%以上','70%未満']},
+    {id:'p2',t:'%FEV1',o:['80%以上','50-79%','49%以下'],lab:['80%以上','50%以上80%未満','50%未満']},
+  ]},
+  {key:'ear', name:'聴力障害', gate:{id:'e0',t:'聴力障害',o:['なし','あり']}, sub:[
+    {id:'e1',t:'CTCAE v5.0「成人で評価プログラムを用いない場合」',o:['Grade 1','Grade 2','Grade 3以上'],
+     note:'Grade 1：記録として残る聴力損失はないが聴力の自覚的な変化がある／Grade 2：補聴器・治療を要さない聴力低下；身の回り以外の日常生活動作の制限／Grade 3：補聴器・治療を要する聴力低下；身の回りの日常生活動作の制限'},
+  ]},
+];
+
+const v = {}; // 入力値
+const g = id => v[id] || '';
+
+// ---- 併存症ごとの判定（ExcelのF6,F12,F13,F16,F20,F24と同一） ----
+// 戻り値: 'none' | 'A' | 'B' | ''（判定不能）
+function judge(key){
+  switch(key){
+    case 'heart':{
+      const e6=g('h0'),e8=g('h1'),e9=g('h2'),e10=g('h3'),e11=g('h4');
+      if(e6==='なし'&&!e8&&!e9&&!e10&&!e11) return 'none';
+      if(e6==='あり'&&(e8==='II度以上'||e9==='50%未満'||e10==='ある'||e11==='である')) return 'B';
+      if(e6==='あり'&&e8==='I度'&&e9==='50%以上'&&e10==='ない'&&e11==='ではない') return 'A';
+      return '';
+    }
+    case 'dm':{
+      const e=g('d0');
+      return e==='HbA1c 6.4以下'?'none':e==='HbA1c 6.5-7.9'?'A':e==='HbA1c 8.0以上'?'B':'';
+    }
+    case 'lc':{
+      const a=g('l0'),b=g('l1');
+      if(a==='なし'&&!b) return 'none';
+      if(a==='あり'&&b==='A') return 'A';
+      if(a==='あり'&&b==='B-C') return 'B';
+      return '';
+    }
+    case 'cvd':{
+      const a=g('c0'),b=g('c1'),c=g('c2');
+      if(a==='なし'&&!b&&!c) return 'none';
+      if(a==='あり'&&b==='はい'&&c==='はい') return 'A';
+      if(a==='あり'&&(b==='いいえ'||c==='いいえ')) return 'B';
+      return '';
+    }
+    case 'lung':{
+      const a=g('p0'),b=g('p1'),c=g('p2');
+      if((a==='なし'&&!b&&!c)||(a==='あり'&&(b==='70%以上'||c==='80%以上'))) return 'none';
+      if(a==='あり'&&b==='69%以下'&&c==='50-79%') return 'A';
+      if(a==='あり'&&b==='69%以下'&&c==='49%以下') return 'B';
+      return '';
+    }
+    case 'ear':{
+      const a=g('e0'),b=g('e1');
+      if((a==='なし'&&!b)||(a==='あり'&&b==='Grade 1')) return 'none';
+      if(a==='あり'&&b==='Grade 2') return 'A';
+      if(a==='あり'&&b==='Grade 3以上') return 'B';
+      return '';
+    }
+  }
+}
+
+// ---- 併存症まとめ（F5）と最終判定（G2） ----
+function overall(){
+  const r = COMOR.map(c=>judge(c.key));
+  let F5='';
+  if(r.includes('B')) F5='Bあり';
+  else if(r.includes('A') && !r.includes('')) F5='Aあり・Bなし';
+  else if(r.every(x=>x==='none')) F5='なし';
+  const F2=g('age'),F3=g('ps'),F4=g('egfr');
+  let res='';
+  if(F3==='PS 3以上'||F4==='eGFR 49以下'||F5==='Bあり'||(F2==='75歳以上'&&F3==='PS 2')||(F2==='70-74歳'&&F3==='PS 2'&&F5==='Aあり・Bなし'))
+    res='ng-safety';
+  else if((F2==='70-74歳'&&(F3==='PS 0'||F3==='PS 1')&&(F4==='eGFR 60-79'||F4==='eGFR 80以上')&&F5==='なし')||
+          (F2==='75歳以上'&&F3==='PS 0'&&F4==='eGFR 80以上'&&F5==='なし'))
+    res='ng-hdcddp';
+  else if(F2&&F3&&F4&&F5) res='ok';
+  return {res,r};
+}
+
+// ---- 画面組み立て ----
+const app=document.getElementById('app');
+function qEl(q){
+  const d=document.createElement('div'); d.className='q';
+  d.innerHTML=`<label class="t">${q.t}</label><div class="seg"></div>${q.note?`<div class="note">${q.note}</div>`:''}`;
+  const seg=d.querySelector('.seg');
+  q.o.forEach((val,i)=>{
+    const b=document.createElement('button'); b.type='button';
+    b.textContent=(q.lab?q.lab[i]:val); b.dataset.id=q.id; b.dataset.val=val;
+    b.setAttribute('aria-pressed','false');
+    b.addEventListener('click',()=>{ v[q.id]= (v[q.id]===val? '' : val); update(); });
+    seg.appendChild(b);
+  });
+  return d;
+}
+const basic=document.createElement('section'); basic.className='card';
+basic.innerHTML='<h2>基本項目</h2>'; BASIC.forEach(q=>basic.appendChild(qEl(q))); app.appendChild(basic);
+
+const tags={};
+const subs={};
+COMOR.forEach(c=>{
+  const s=document.createElement('section'); s.className='card';
+  s.innerHTML=`<h2>${c.name}<span class="tag pend">未入力</span></h2>`;
+  tags[c.key]=s.querySelector('.tag');
+  s.appendChild(qEl(c.gate));
+  if(c.sub.length){
+    const box=document.createElement('div'); box.className='sub hide';
+    c.sub.forEach(q=>box.appendChild(qEl(q)));
+    s.appendChild(box); subs[c.key]={box,gate:c.gate.id,ids:c.sub.map(q=>q.id)};
+  }
+  app.appendChild(s);
+});
+
+function update(){
+  // 「なし」なら下位項目を隠して消去（Excelの「なしの場合は下記入力しない」に相当）
+  Object.values(subs).forEach(o=>{
+    const on=g(o.gate)==='あり';
+    o.box.classList.toggle('hide',!on);
+    if(!on) o.ids.forEach(id=>delete v[id]);
+  });
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed', String(v[b.dataset.id]===b.dataset.val)));
+  const {res,r}=overall();
+  COMOR.forEach((c,i)=>{
+    const t=tags[c.key], x=r[i];
+    t.className='tag '+(x==='none'?'none':x==='A'?'a':x==='B'?'b':'pend');
+    t.textContent= x==='none'?'A/B該当なし':x==='A'?'併存症A':x==='B'?'併存症B':'未入力';
+  });
+  const vd=document.getElementById('verdict');
+  if(res==='ok'){vd.className='ok';vd.innerHTML='対象';}
+  else if(res==='ng-safety'){vd.className='ng';vd.innerHTML='対象外<small>試験治療が安全に実施できない対象</small>';}
+  else if(res==='ng-hdcddp'){vd.className='ng';vd.innerHTML='対象外<small>High-dose CDDP+RT適応の対象</small>';}
+  else{vd.className='pend';vd.textContent='未入力の項目があります';}
+}
+document.getElementById('reset').addEventListener('click',()=>{for(const k in v) delete v[k]; update(); window.scrollTo(0,0);});
+update();
+</script>
+</body>
+</html>
